@@ -3,7 +3,7 @@ window.DE_DATA = {
 levels:[
 {id:"A1",mid:105,hours:[90,120],vocab:650},{id:"A2",mid:220,hours:[180,260],vocab:1300},{id:"B1",mid:415,hours:[350,480],vocab:2400},
 {id:"B2",mid:650,hours:[550,750],vocab:4500},{id:"C1",mid:925,hours:[800,1050],vocab:8000},{id:"C2",mid:1325,hours:[1150,1500],vocab:12000}],
-blocks:[["vocab","Vocabulario (tarjetas)"],["gram","Gramática"],["pron","Escucha y pronunciación"],["read","Lectura"],["write","Escritura"],["speak","Conversación"]],
+blocks:[["vocab","Vocabulario (tarjetas)"],["gram","Gramática"],["pron","Escucha"],["read","Lectura"],["write","Escritura"],["speak","Conversación"]],
 goals:[
 {id:"general",name:"General",target:"C1",mix:[[25,25,20,10,5,15],[20,20,20,15,10,15],[15,10,20,20,15,20]],exam:"Goethe B2 → C1 → C2"},
 {id:"trabajo",name:"Trabajo",target:"C1",mix:[[25,25,20,10,5,15],[20,15,15,15,15,20],[15,10,15,20,20,20]],exam:"telc B2 Beruf o Goethe B2 → Goethe C1"},
