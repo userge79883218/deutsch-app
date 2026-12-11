@@ -74,6 +74,10 @@ button:focus-visible,input:focus-visible,a:focus-visible,select:focus-visible{ou
 .say.slow{font-size:14px}
 .mic{display:none;padding:6px 12px;border:1px solid var(--red2);background:transparent;color:var(--red2)}
 .has-mic .mic{display:inline-flex}
+.recb{display:none;padding:6px 12px;border:1px solid var(--der);background:transparent;color:var(--der)}
+.has-rec .recb{display:inline-flex}
+.recb.on{background:var(--der);color:#fff}
+.cmp{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px}
 .mic.on{background:var(--red);color:#fff}
 .bar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px}
 .list{list-style:none;padding:0;margin:0}
@@ -179,6 +183,7 @@ function micOut(){const el=document.getElementById("mic-out");if(!el)return;
 }
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
 function initAudio(){
+  if(canRec)document.body.classList.add("has-rec");
   if(!SR)return;dict=true;document.body.classList.add("has-mic");
 }
 function micState(on){mic.on=on;for(const b of document.querySelectorAll(".mic"))b.classList.toggle("on",on&&b.dataset.mic===mic.target);if(!on)micOut()}
@@ -188,13 +193,40 @@ function micClick(target){
   mic.target=target;mic.heard="";mic.part="";
   rec=new SR();rec.lang="de-DE";rec.interimResults=true;rec.maxAlternatives=3;rec.continuous=false;
   rec.onresult=ev=>{let fin="",part="";for(const r of ev.results){const best=[...r].map(x=>x.transcript).sort((a,b)=>lev(norm(a),norm(mic.target))-lev(norm(b),norm(mic.target)))[0];if(r.isFinal)fin+=" "+best;else part+=" "+r[0].transcript}mic.heard=fin;mic.part=part;micOut()};
-  rec.onerror=ev=>{if(ev.error==="not-allowed"||ev.error==="service-not-allowed")toast("Sin permiso de micrófono: actívalo en los ajustes del navegador.");else if(ev.error!=="no-speech"&&ev.error!=="aborted")toast("No se pudo usar el micrófono.")};
+  rec.onerror=ev=>{const c=ev.error;if(c==="no-speech"||c==="aborted")return;
+    if(c==="service-not-allowed"||c==="not-allowed"){document.body.classList.remove("has-mic");toast("El reconocimiento de voz no está disponible aquí ("+c+"). Usa «Grabarme» para oírte y compararte con el modelo.")}
+    else toast("No se pudo reconocer la voz ("+c+"). Usa «Grabarme».")};
   rec.onend=()=>micState(false);
-  try{rec.start();micState(true);const el=document.getElementById("mic-out");if(el){el.textContent="Escuchando…";el.className="heard mut"}}catch(e){toast("No se pudo usar el micrófono.")}
+  try{rec.start();micState(true);const el=document.getElementById("mic-out");if(el){el.textContent="Escuchando…";el.className="heard mut"}}catch(e){toast("No se pudo iniciar el reconocimiento ("+(e&&e.name||"error")+"). Usa «Grabarme».")}
 }
+/* grabación: siempre disponible si hay micrófono */
+const canRec=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder);
+let RC={mr:null,target:"",url:"",timer:null,stream:null};
+function recUI(){for(const b of document.querySelectorAll(".recb")){const on=!!RC.mr&&b.dataset.rec===RC.target;b.classList.toggle("on",on);b.textContent=on?"Parar":"Grabarme"}}
+function recOut(){const el=document.getElementById("mic-out");if(!el||!RC.url)return;el.className="heard";
+  el.innerHTML=`<span class="mut">Compara tu voz con el modelo:</span><div class="cmp"><button class="say" type="button" data-say="${esc(RC.target)}">Modelo</button><button class="say" type="button" data-mine="1">Mi voz</button><button class="say" type="button" data-both="1">Modelo y luego yo</button></div>`}
+function stopRec(){clearTimeout(RC.timer);if(RC.mr&&RC.mr.state!=="inactive")RC.mr.stop()}
+function recClick(target){
+  if(RC.mr){stopRec();return}
+  if(window.speechSynthesis)speechSynthesis.cancel();
+  RC.target=target;
+  navigator.mediaDevices.getUserMedia({audio:true}).then(stream=>{
+    const type=["audio/mp4","audio/webm;codecs=opus","audio/webm"].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t));
+    const mr=type?new MediaRecorder(stream,{mimeType:type}):new MediaRecorder(stream);const chunks=[];
+    mr.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+    mr.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(RC.url)URL.revokeObjectURL(RC.url);RC.url=URL.createObjectURL(new Blob(chunks,{type:mr.mimeType||type||"audio/mp4"}));RC.mr=null;recUI();recOut()};
+    RC.mr=mr;mr.start();recUI();RC.timer=setTimeout(stopRec,6000);
+    const el=document.getElementById("mic-out");if(el){el.textContent="Grabando… di la palabra y pulsa «Parar» (máx. 6 s).";el.className="heard mut"}
+  }).catch(e=>{const n=e&&e.name||"error";toast(n==="NotAllowedError"?"El micrófono está bloqueado ("+n+"). En iPhone: Ajustes > Apps > Safari > Micrófono > Preguntar o Permitir.":"No se pudo abrir el micrófono ("+n+").")});
+}
+function playMine(){if(!RC.url)return;const a=new Audio(RC.url);return a.play().then(()=>new Promise(r=>a.onended=r)).catch(()=>toast("No se pudo reproducir la grabación."))}
+function playModelThen(){if(!RC.url)return;const t=String(RC.target).replace(/…/g,"").trim();
+  if(!("speechSynthesis" in window)){playMine();return}
+  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang="de-DE";const vs=speechSynthesis.getVoices().filter(v=>/^de/i.test(v.lang));if(vs[0])u.voice=vs.find(v=>/de-DE/i.test(v.lang))||vs[0];u.rate=.95;
+  u.onend=()=>setTimeout(playMine,350);speechSynthesis.speak(u)}
 const sayBtn=(t,label="Escuchar")=>`<button class="say" type="button" data-say="${esc(t)}">${esc(label)}</button>`;
 const slowBtn=t=>`<button class="say slow" type="button" data-say="${esc(t)}" data-slow="1">Lento</button>`;
-const micBtn=t=>`<button class="mic" type="button" data-mic="${esc(t)}">Dilo tú</button>`;
+const micBtn=t=>`<button class="recb" type="button" data-rec="${esc(t)}">Grabarme</button> <button class="mic" type="button" data-mic="${esc(t)}">Dilo tú</button>`;
 
 /* ---------- plan ---------- */
 const goal=()=>D.goals.find(g=>g.id===P.goal)||D.goals[0];
@@ -341,7 +373,7 @@ function vPron(){
   if(U){const u=D.pron.find(x=>x.id===U.id);
     return `<button class="btn s" type="button" data-act="back">← Todas las unidades</button>
 <h1 style="margin-top:14px">${esc(u.title)}</h1><div class="exp"><p>${u.tip}</p></div>
-<h2>Escucha y repite</h2><p class="mut small">Escucha, repite en voz alta tres veces imitando el ritmo${dict?" y prueba «Dilo tú» para comprobarlo":""}.</p>
+<h2>Escucha y repite</h2><p class="mut small">Escucha, repite en voz alta tres veces imitando el ritmo. Con «Grabarme» te oyes al lado del modelo${dict?"; «Dilo tú» intenta reconocer lo que dices":""}.</p>
 <div class="chips">${u.words.map(w=>`<div class="chip"><div class="w">${esc(w)}</div><div class="acts">${sayBtn(w,"Oír")} ${slowBtn(w)} ${micBtn(w)}</div></div>`).join("")}</div>
 <div id="mic-out" class="heard"></div>
 ${u.pairs.length?`<h2 style="margin-top:24px">¿Qué has oído?</h2><div class="ex"><p class="mut small">Pulsa «Escuchar» y elige la palabra. Aciertos: ${U.ok} de ${U.n}</p><p><button class="btn p" type="button" data-act="pairplay">Escuchar</button></p><div class="opts">${u.pairs[U.p].map((w,k)=>`<button type="button" data-act="pairpick" data-k="${k}" class="${U.pick!=null?(k===U.k?"right":k===U.pick?"wrong":""):""}" ${U.pick!=null?"disabled":""}>${esc(w)}</button>`).join("")}</div>${U.pick!=null?`<p><button class="btn" type="button" data-act="pairnext">Otro par</button></p>`:""}</div>`:""}
@@ -375,6 +407,9 @@ function vPlan(){
 document.addEventListener("click",e=>{
   const sb=e.target.closest("[data-say]");if(sb){say(sb.dataset.say,!!sb.dataset.slow);return}
   const mb=e.target.closest("[data-mic]");if(mb){micClick(mb.dataset.mic);return}
+  const rb=e.target.closest("[data-rec]");if(rb){recClick(rb.dataset.rec);return}
+  if(e.target.closest("[data-mine]")){playMine();return}
+  if(e.target.closest("[data-both]")){playModelThen();return}
   const b=e.target.closest("[data-act]");if(!b)return;const act=b.dataset.act,k=b.dataset.k;
   if(act==="flip"){R.flip=true;render();if(P.auto&&P.dir==="es")say(BYID[R.cur].de)}
   else if(act==="grade")grade(+k);
